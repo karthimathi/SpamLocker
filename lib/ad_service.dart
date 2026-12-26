@@ -1,7 +1,7 @@
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 
 // TEST ad unit from Google. Replace with your own AdMob ad unit before public release.
-const kInterstitialId = 'ca-app-pub-3940256099942544/1033173712';
+const kInterstitialId = 'ca-app-pub-1352074404987768/4728844696';
 
 class AdService {
   static InterstitialAd? _ad;

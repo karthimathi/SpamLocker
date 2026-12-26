@@ -9,6 +9,7 @@ import 'ad_service.dart';
 import 'auth_screen.dart';
 import 'info_screens.dart';
 import 'native.dart';
+import 'repeat_alerts_screen.dart';
 import 'protection_card.dart';
 import 'spam_screen.dart';
 import 'widgets.dart';
@@ -88,7 +89,7 @@ class _HomeScreenState extends State<HomeScreen>
   void _listen() {
     final uid = FirebaseAuth.instance.currentUser!.uid;
     final doc = FirebaseFirestore.instance.collection('users').doc(uid);
-    _planSub = doc.snapshots().listen((d) {
+    _planSub = doc.snapshots().listen((d) async {
       final data = d.data();
       final manual = data?['premium'] == true;
       final until =
@@ -110,17 +111,28 @@ class _HomeScreenState extends State<HomeScreen>
 
   // Standard: top 10 community numbers. Premium: the full list.
   void _startCommunity(bool prem) {
-    _commSub?.cancel();
-    final q = FirebaseFirestore.instance
-        .collection('spamDB')
-        .where('count', isGreaterThanOrEqualTo: kCommunityThreshold)
-        .orderBy('count', descending: true)
-        .limit(prem ? kPremiumSyncLimit : kAutoDetectFree);
-    _commSub = q.snapshots().listen((s) {
-      Native.setCommunity(
-          s.docs.map((d) => '${d.id}:${d.data()['count'] ?? 0}').toList());
-    }, onError: (_) {});
+  _commSub?.cancel();
+  _commSub = null;
+
+  // Standard: no automatic community spam detection
+  if (!prem) {
+    Native.setCommunity([]);
+    return;
   }
+
+  // Premium: synchronize the full available community list
+  final q = FirebaseFirestore.instance
+      .collection('spamDB')
+      .where('count', isGreaterThanOrEqualTo: kCommunityThreshold)
+      .orderBy('count', descending: true)
+      .limit(kPremiumSyncLimit);
+
+  _commSub = q.snapshots().listen((s) {
+    Native.setCommunity(
+      s.docs.map((d) => '${d.id}:${d.data()['count'] ?? 0}').toList(),
+    );
+  }, onError: (_) {});
+}
 
   @override
   void dispose() {
@@ -357,7 +369,7 @@ class _HomeScreenState extends State<HomeScreen>
                     'Block spam calls',
                     premium
                         ? 'Premium: automatic spam detection'
-                        : 'Standard: your reports + $kAutoDetectFree auto-detected numbers',
+                        : 'Standard: blocks numbers you report',
                     blockSpam, (v) async {
                   await _set('blockSpam', v);
                   if (v) AdService.showForStandard(premium: premium);
@@ -374,6 +386,19 @@ class _HomeScreenState extends State<HomeScreen>
                   onTap: () => Navigator.push(
                       context, fade(SpamScreen(premium: premium))),
                 ),
+                ListTile(
+                  leading: const Icon(Icons.notifications_active_outlined),
+                  title: const Text('Repeated Call Protection'),
+                  subtitle: const Text(
+                    'Configure repeat-call alerts and view alert history',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.push(
+                    context,
+                    fade(const RepeatAlertsScreen()),
+                  ),
+                ),
               ]),
             ),
             const SizedBox(height: 16),
@@ -383,7 +408,7 @@ class _HomeScreenState extends State<HomeScreen>
                     style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 8),
                 _feature('Report up to $kMaxReports spam numbers', true),
-                _feature('Auto-detect and block $kAutoDetectFree community spam numbers', true),
+                _feature('Automatic community spam detection', premium),
                 _feature('Unlimited reports', premium),
                 _feature('Automatic detection from the full community list', premium),
                 _feature('Block unknown and private numbers', premium),

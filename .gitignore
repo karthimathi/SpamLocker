@@ -46,3 +46,11 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Generated Android release files
+*.apk
+*.aab
+
+# Flutter generated files
+build/
+.dart_tool/

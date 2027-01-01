@@ -1,0 +1,249 @@
+diff --git a/android/app/build.gradle.kts b/android/app/build.gradle.kts
+index c6af3f7..68b33ec 100644
+--- a/android/app/build.gradle.kts
++++ b/android/app/build.gradle.kts
+@@ -8,13 +8,18 @@ plugins {
+     id("com.google.gms.google-services")
+ }
+ 
++// Load release keystore properties
+ val keystoreProperties = Properties()
+ val keystorePropertiesFile = rootProject.file("key.properties")
+ 
+-if (keystorePropertiesFile.exists()) {
+-    keystoreProperties.load(FileInputStream(keystorePropertiesFile))
++if (!keystorePropertiesFile.exists()) {
++    throw GradleException(
++        "Release keystore configuration missing: android/key.properties"
++    )
+ }
+ 
++keystoreProperties.load(FileInputStream(keystorePropertiesFile))
++
+ android {
+     namespace = "com.bmind.bmind"
+     compileSdk = flutter.compileSdkVersion
+@@ -35,22 +40,16 @@ android {
+ 
+     signingConfigs {
+         create("release") {
+-            keyAlias = keystoreProperties["keyAlias"] as String?
+-            keyPassword = keystoreProperties["keyPassword"] as String?
+-            storeFile = keystoreProperties["storeFile"]?.let {
+-                file(it as String)
+-            }
+-            storePassword = keystoreProperties["storePassword"] as String?
++            keyAlias = keystoreProperties["keyAlias"] as String
++            keyPassword = keystoreProperties["keyPassword"] as String
++            storeFile = file(keystoreProperties["storeFile"] as String)
++            storePassword = keystoreProperties["storePassword"] as String
+         }
+     }
+ 
+     buildTypes {
+         release {
+-            signingConfig = if (keystorePropertiesFile.exists()) {
+-                signingConfigs.getByName("release")
+-            } else {
+-                signingConfigs.getByName("debug")
+-            }
++            signingConfig = signingConfigs.getByName("release")
+ 
+             isMinifyEnabled = false
+             isShrinkResources = false
+diff --git a/android/app/src/main/AndroidManifest.xml b/android/app/src/main/AndroidManifest.xml
+index f059682..9045f09 100644
+--- a/android/app/src/main/AndroidManifest.xml
++++ b/android/app/src/main/AndroidManifest.xml
+@@ -44,4 +44,4 @@
+             <data android:mimeType="text/plain"/>
+         </intent>
+     </queries>
+-</manifest>
+\ No newline at end of file
++</manifest>
+diff --git a/android/app/src/main/kotlin/com/bmind/bmind/BMindScreeningService.kt b/android/app/src/main/kotlin/com/bmind/bmind/BMindScreeningService.kt
+index 48991f2..71850a8 100644
+--- a/android/app/src/main/kotlin/com/bmind/bmind/BMindScreeningService.kt
++++ b/android/app/src/main/kotlin/com/bmind/bmind/BMindScreeningService.kt
+@@ -75,14 +75,14 @@ class BMindScreeningService : CallScreeningService() {
+         var detail = ""
+ 
+         if (blockSpam) {
+-            if (ownHit) {
+-                reason = "Reported by you"
+-                detail = "You added this number to your spam list"
+-            } else if (commHit != null) {
+-                reason = if (premium) "Community spam" else "Auto-detected spam"
+-                detail = "Reported by $commCount users"
+-            }
+-        }
++    if (ownHit) {
++        reason = "Reported by you"
++        detail = "You added this number to your spam list"
++    } else if (premium && commHit != null) {
++        reason = "Automatic spam detection"
++        detail = "Reported by $commCount users"
++}
++      
+         if (reason.isEmpty() && premium && blockUnknown) {
+             if (norm.isEmpty()) {
+                 reason = "Private number"
+diff --git a/android/app/src/main/kotlin/com/bmind/bmind/MainActivity.kt b/android/app/src/main/kotlin/com/bmind/bmind/MainActivity.kt
+index c224512..10e5a58 100644
+--- a/android/app/src/main/kotlin/com/bmind/bmind/MainActivity.kt
++++ b/android/app/src/main/kotlin/com/bmind/bmind/MainActivity.kt
+@@ -36,10 +36,24 @@ class MainActivity : FlutterActivity() {
+                         result.success(true)
+                     }
+                     "setCommunity" -> {
+-                        val list = call.argument<List<String>>("items") ?: emptyList()
+-                        prefs.edit().putStringSet("community", list.toSet()).apply()
+-                        result.success(true)
+-                    }
++    val premium = prefs.getBoolean("premium", false)  
++    val until = prefs.getLong("premiumUntil", 0L)
++
++    val premiumActive = premium &&
++        (until == 0L || System.currentTimeMillis() < until)
++
++    val list = if (premiumActive) {
++        call.argument<List<String>>("items") ?: emptyList()
++    } else {
++        emptyList()
++    }
++
++    prefs.edit()
++        .putStringSet("community", list.toSet())
++        .apply()
++
++    result.success(true)
++}
+                     "isRoleHeld" -> result.success(roleHeld())
+                     "requestRole" -> requestRole(result)
+                     "getLog" -> result.success(Screening.readLog(prefs))
+diff --git a/android/app/src/main/res/mipmap-hdpi/ic_launcher.png b/android/app/src/main/res/mipmap-hdpi/ic_launcher.png
+index db77bb4..14610d1 100644
+Binary files a/android/app/src/main/res/mipmap-hdpi/ic_launcher.png and b/android/app/src/main/res/mipmap-hdpi/ic_launcher.png differ
+diff --git a/android/app/src/main/res/mipmap-mdpi/ic_launcher.png b/android/app/src/main/res/mipmap-mdpi/ic_launcher.png
+index 17987b7..1daf966 100644
+Binary files a/android/app/src/main/res/mipmap-mdpi/ic_launcher.png and b/android/app/src/main/res/mipmap-mdpi/ic_launcher.png differ
+diff --git a/android/app/src/main/res/mipmap-xhdpi/ic_launcher.png b/android/app/src/main/res/mipmap-xhdpi/ic_launcher.png
+index 09d4391..3b93d7b 100644
+Binary files a/android/app/src/main/res/mipmap-xhdpi/ic_launcher.png and b/android/app/src/main/res/mipmap-xhdpi/ic_launcher.png differ
+diff --git a/android/app/src/main/res/mipmap-xxhdpi/ic_launcher.png b/android/app/src/main/res/mipmap-xxhdpi/ic_launcher.png
+index d5f1c8d..d49c8f3 100644
+Binary files a/android/app/src/main/res/mipmap-xxhdpi/ic_launcher.png and b/android/app/src/main/res/mipmap-xxhdpi/ic_launcher.png differ
+diff --git a/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png b/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+index 4d6372e..92792a4 100644
+Binary files a/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png and b/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png differ
+diff --git a/assets/icon.png b/assets/icon.png
+deleted file mode 100644
+index 89e978c..0000000
+Binary files a/assets/icon.png and /dev/null differ
+diff --git a/assets/icons.png b/assets/icons.png
+index 89e978c..8e97956 100644
+Binary files a/assets/icons.png and b/assets/icons.png differ
+diff --git a/lib/ad_service.dart b/lib/ad_service.dart
+index fc3f2b0..002c876 100644
+--- a/lib/ad_service.dart
++++ b/lib/ad_service.dart
+@@ -1,7 +1,7 @@
+ import 'package:google_mobile_ads/google_mobile_ads.dart';
+ 
+ // TEST ad unit from Google. Replace with your own AdMob ad unit before public release.
+-const kInterstitialId = 'ca-app-pub-3940256099942544/1033173712';
++const kInterstitialId = 'ca-app-pub-1352074404987768/4728844696';
+ 
+ class AdService {
+   static InterstitialAd? _ad;
+diff --git a/lib/main.dart b/lib/main.dart
+index e31c06c..2a2169b 100644
+--- a/lib/main.dart
++++ b/lib/main.dart
+@@ -88,7 +88,7 @@ class _HomeScreenState extends State<HomeScreen>
+   void _listen() {
+     final uid = FirebaseAuth.instance.currentUser!.uid;
+     final doc = FirebaseFirestore.instance.collection('users').doc(uid);
+-    _planSub = doc.snapshots().listen((d) {
++    _planSub = doc.snapshots().listen((d) async {
+       final data = d.data();
+       final manual = data?['premium'] == true;
+       final until =
+@@ -110,18 +110,29 @@ class _HomeScreenState extends State<HomeScreen>
+ 
+   // Standard: top 10 community numbers. Premium: the full list.
+   void _startCommunity(bool prem) {
+-    _commSub?.cancel();
+-    final q = FirebaseFirestore.instance
+-        .collection('spamDB')
+-        .where('count', isGreaterThanOrEqualTo: kCommunityThreshold)
+-        .orderBy('count', descending: true)
+-        .limit(prem ? kPremiumSyncLimit : kAutoDetectFree);
+-    _commSub = q.snapshots().listen((s) {
+-      Native.setCommunity(
+-          s.docs.map((d) => '${d.id}:${d.data()['count'] ?? 0}').toList());
+-    }, onError: (_) {});
++  _commSub?.cancel();
++  _commSub = null;
++
++  // Standard: no automatic community spam detection
++  if (!prem) {
++    Native.setCommunity([]);
++    return;
+   }
+ 
++  // Premium: synchronize the full available community list
++  final q = FirebaseFirestore.instance
++      .collection('spamDB')
++      .where('count', isGreaterThanOrEqualTo: kCommunityThreshold)
++      .orderBy('count', descending: true)
++      .limit(kPremiumSyncLimit);
++
++  _commSub = q.snapshots().listen((s) {
++    Native.setCommunity(
++      s.docs.map((d) => '${d.id}:${d.data()['count'] ?? 0}').toList(),
++    );
++  }, onError: (_) {});
++}
++
+   @override
+   void dispose() {
+     _planSub?.cancel();
+@@ -357,7 +368,7 @@ class _HomeScreenState extends State<HomeScreen>
+                     'Block spam calls',
+                     premium
+                         ? 'Premium: automatic spam detection'
+-                        : 'Standard: your reports + $kAutoDetectFree auto-detected numbers',
++                        : 'Standard: blocks numbers you report',
+                     blockSpam, (v) async {
+                   await _set('blockSpam', v);
+                   if (v) AdService.showForStandard(premium: premium);
+@@ -383,7 +394,7 @@ class _HomeScreenState extends State<HomeScreen>
+                     style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                 const SizedBox(height: 8),
+                 _feature('Report up to $kMaxReports spam numbers', true),
+-                _feature('Auto-detect and block $kAutoDetectFree community spam numbers', true),
++                _feature('Automatic community spam detection', premium),
+                 _feature('Unlimited reports', premium),
+                 _feature('Automatic detection from the full community list', premium),
+                 _feature('Block unknown and private numbers', premium),
+diff --git a/lib/native.dart b/lib/native.dart
+index 8d6b4a1..61880ff 100644
+--- a/lib/native.dart
++++ b/lib/native.dart
+@@ -2,10 +2,10 @@ import 'package:flutter/services.dart';
+ import 'package:shared_preferences/shared_preferences.dart';
+ 
+ // ---- Plan limits: change these numbers to change the rules ----
+-const kMaxReports = 10;          // Standard: numbers a user may report
+-const kAutoDetectFree = 10;      // Standard: community spam numbers auto-blocked
+-const kPremiumSyncLimit = 1000;  // Premium: max community numbers loaded
+-const kCommunityThreshold = 3;   // reports needed before a number counts as spam
++// SpamLocker protection limits
++const kMaxReports = 10;          // Standard personal spam reports
++const kPremiumSyncLimit = 1000;  // Premium community spam database
++const kCommunityThreshold = 3;   // Minimum community reports   // reports needed before a number counts as spam
+ 
+ class Native {
+   static const _c = MethodChannel('bmind/native');
